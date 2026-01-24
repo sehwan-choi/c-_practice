@@ -1,0 +1,1776 @@
+#include <memory>     // unique_ptr, make_unique
+#include <vector>     // vector
+#include <algorithm>  // remove_if, find_if
+#include <string>     // string
+#include <iostream>   // cout, cin
+
+기능
+- 프로그램 실행후 직접 사용해보면 사용하기 힘듬
+  1. 학생 등록시 점수 입력할때 몇개를 입력해야할지 모름
+
+- 학생 정보 입력시 중복 등록 가능
+  1. 번호 이름이 똑같이 입력하면 중복으로 여러개가 생김(PK 값에 대한 생각필요)
+    - 학생 정보 수정으로 점수를 수정하면 제일 마지막데이터만 수정이됨
+    - 학생 정보 삭제시에 중복된 데이터가 모두 삭제됨
+  2. 입력 잘못받았을때에 예외처리가 되어있지않음 (치명)
+    - 잘못된 문자열 입력시 프로그램이 종료됨
+
+소스
+- 모델화가 전혀 안되어있음
+    1. Students_info 설계 왜 이렇게 했는지
+    2. total_score, spliteArr 왜 전역 메서드인지?
+    3. Students_info 책임이 너무많음
+        - 왜 vector, array 등을 사용하지않고 직접 동적할당을 했는지?
+
+- 지금은 데이터가 주도권을 갖는다.
+    점수 계산 로직이 함수 + 배열 인덱스에 흩어짐
+    과목 추가/변경 시 여러 곳 동시 수정
+    arr[0] * 1.5 + arr[1] * 1.5 + ...
+
+- spliteArr (설명 요구 필요, 어떤 기능을 하는 함수인지)
+  1. int static split_num[10] = {};
+    - static 을 사용한 이유?
+    - 멀티스레드 환경에서는 문제가 될수있음(값 공유)
+    // spliteArr 함수 대체
+    std::vector<int> parseScores(const std::string& input) {
+        std::vector<int> scores;
+        std::stringstream ss(input);
+        int score;
+        while (ss >> score) { // 공백을 기준으로 자동으로 정수를 추출
+            scores.push_back(score);
+        }
+        return scores;
+    }
+
+
+개선필요
+ - 다형성에 대해서 알고있는지?
+ - 클래스의 책임과 역할에 대해서 이해하고 있는지?
+ - 예외처리에 대해서 이해하고 있는지?
+
+
+
+과제에 대한 의도 분석
+ - 모델링 능력
+ - 클래스 설계 능력
+ - 예외처리 능력
+ - STL 활용 능력
+ - 다형성 활용 능력
+
+기능 분리
+ - 학생 관리 클래스
+    - CRUD 기능
+ - 학생 클래스
+    - 학생 정보(이름, 번호, 점수 등)
+ - 과목 점수 클래스
+    - 과목명, 점수 등
+ - 점수 관리 클래스
+    - 점수 입력, 수정, 삭제, 총점 계산 등
+    - 점수 관련 기능 분리 필요
+
+
+----------------
+1. static int split_num[10]
+
+- static 키워드는 함수가 호출될 때마다 변수가 초기화되지 않고, 프로그램이 종료될 때까지 그 값을 유지하도록 합니다.
+
+- 일반 지역 변수 vs static 지역 변수:
+ - 일반 지역 변수: 함수가 호출될 때마다 새로 생성되고, 함수가 종료될 때 소멸됩니다. 따라서 함수가 다시 호출될 때마다 변수가 초기화됩니다.
+ - static 지역 변수: 함수가 처음 호출될 때 한 번만 생성되고, 프로그램이 종료될 때까지 그 값을 유지합니다. 따라서 함수가 다시 호출될 때에도 이전에 저장된 값을 그대로 사용할 수 있습니다.
+
+- 일반 지역 변수라면
+int* f() {
+    int arr[10];
+    return arr;
+}
+
+함수 끝나는 순간 arr 메모리 소멸
+리턴된 포인터 = 댕글링 포인터
+
+
+- static 이 붙으면?
+static int arr[10];
+
+
+프로그램 종료될 때까지 살아 있음
+함수 호출 끝나도 안 사라짐
+그래서 리턴은 안전
+
+- 치명적인 문제
+이 함수는 항상 같은 배열 하나만 반환
+spliteArr("10 20 30") → arr 주소 A
+spliteArr("90 80 70") → arr 주소 A
+
+첫 번째 학생 점수
+↓
+두 번째 학생 점수로 덮어쓰게 된다.
+
+ -> 에러가 발생하지 않은 이유는?
+   - *score_idx[i][j] = splite_score[j]; 값을 복사했기 때문에 문제가 발생하지 않음
+ - 만약에 int** score_idx 에 포인터 배열로 저장했다면 치명적인 문제가 발생했을 것임
+
+결론 : 운 좋게 안 터진 것이지 안전한 설계가 아님
+
+
+2. string& arr 참조와 포인터
+다른점?
+- 참조는 별칭(alias)입니다. 즉, 참조는 기존 변수의 또 다른 이름일 뿐입니다. 참조를 사용하면 해당 변수를 직접 조작하는 것과 동일한 효과를 얻을 수 있습니다.
+- 포인터는 변수의 메모리 주소를 저장하는 변수입니다. 포인터를 사용하면 해당 주소를 통해 변수에 접근하고 조작할 수 있습니다.
+
+참조 사용하는 이유
+1. 값 복사 방지
+void f(std::string arr);   // 문자열 복사발생
+void f(std::string& arr); // 복사 없음
+
+2. null 방지
+void f(std::string* p); // nullptr 가능
+void f(std::string& r); // 항상 유효
+
+의미 차이 (아주 중요)
+방식	 의미
+값	     복사해서 쓰겠다
+참조	 원본을 쓰겠다
+포인터	 있을 수도 없을 수도
+
+
+3. 참조도 dangling 발생할까?
+예, 참조도 댕글링 참조(dangling reference)가 발생할 수 있습니다. 댕글링 참조는 참조가 가리키는 원본 객체가 더 이상 유효하지 않을 때 발생합니다. 예를 들어, 함수 내에서 지역 변수를 참조로 반환하거나, 동적으로 할당된 객체를 해제한 후 그 객체를 참조하는 경우 등이 있습니다.
+int& f() {
+    int x = 10;
+    return x;
+}
+
+x는 지역 변수
+함수 끝 → 메모리 소멸
+참조도 결국 주소
+
+코드의 핵심 문제 요약
+항목	 문제
+static	공유 상태 위험
+포인터	 설계 목적 불명
+참조	 수명 이해 부족
+배열	 범위 체크 없음
+구조체	 캡슐화 안 됨
+
+
+
+-----------------
+이 리팩토링으로 설명 가능한 개념
+개념	설명
+SRP	객체 생성 책임 분리
+Factory Pattern	객체 생성 캡슐화
+OCP	과목 추가 시 Student 수정 없음
+유지보수성	변경 지점 1곳
+
+? 정리 한 줄 요약
+Student 복사 비용 문제는 “성능”이 아니라 “객체 의미가 무너지는 문제”다.
+Factory는 ‘new를 숨기는 기술’이 아니라 ‘변경을 가두는 설계’다.
+
+
+
+1?? 객체지향 설계 (OOP 핵심 4대장)
+? 1. 캡슐화 (Encapsulation)
+개념
+내부 구현을 숨기고
+외부에는 필요한 인터페이스만 제공
+
+코드에서
+class Student {
+private:
+    std::string name;
+    int id;
+    std::vector<std::unique_ptr<SubjectScore>> scores;
+public:
+    void addScore(...);
+    float totalScore() const;
+};
+
+학생이 알아야 할 질문
+? 왜 scores를 private으로 했을까?
+? 왜 직접 scores.push_back() 못 하게 했을까?
+? 불변식(invariant) 보호
+
+점수는 0~100
+반드시 과목과 연결
+totalScore 계산 로직 보호
+
+
+? 2. 상속 (Inheritance)
+개념
+공통 로직을 부모로 묶는다
+
+코드에서
+class SubjectScore {
+protected:
+    Subject subject;
+    float score;
+public:
+    virtual float getScore() const = 0;
+};
+
+class MathScore : public SubjectScore { ... };
+class ScienceScore : public SubjectScore { ... };
+
+질문 포인트
+? 왜 SubjectScore는 직접 객체를 못 만들게 했을까?
+? 왜 getScore()가 순수가상함수일까?
+? 과목마다 계산 방식이 다르기 때문
+
+? 3. 다형성 (Polymorphism)
+개념
+같은 인터페이스, 다른 동작
+
+코드에서
+std::vector<std::unique_ptr<SubjectScore>> scores;
+
+for (const auto& score : scores) {
+    total += score->getScore();
+}
+
+핵심 질문
+? MathScore인지 ScienceScore인지 모르는데 왜 동작하지?
+? if/switch 안 썼는데 왜 가중치가 다르게 적용되지?
+? 가상 함수 디스패치
+
+? 4. 다형적 소멸자 (Virtual Destructor)
+virtual ~SubjectScore() {}
+
+질문
+? 이거 없으면 뭐가 터질까?
+? 부모 포인터로 자식 삭제 시 메모리 누수
+
+2?? SOLID 설계 원칙 (중급 핵심)
+? OCP (Open?Closed Principle)
+확장에는 열려 있고, 수정에는 닫혀 있어야 한다
+
+이 코드에서
+class SubjectScore { ... };
+
+새 과목 추가 시:
+? Student 수정 X
+? totalScore 수정 X
+? 새 Score 클래스만 추가
+
+? OCP 충족
+
+질문
+
+? 예전 C 코드라면 어디를 고쳐야 했을까?
+
+? SRP (Single Responsibility)
+클래스	책임
+Student	학생 정보
+SubjectScore	점수 계산
+StudentsInfo	학생 관리
+Factory	객체 생성
+
+? 한 클래스 = 한 이유로만 변경
+
+3?? 메모리 관리 (C++의 핵심 지옥 구간)
+? unique_ptr vs shared_ptr
+핵심 차이
+항목	unique_ptr	shared_ptr
+복사	?	?
+소유권	단일	공유
+안전성	매우 높음	주의 필요
+이 코드에서
+std::vector<std::unique_ptr<SubjectScore>>
+
+질문
+? 왜 shared_ptr 쓰면 안 될까?
+? 점수가 공유될 일이 있나?
+? shared는 설계 의도일 때만
+
+? RAII
+자원은 객체 수명에 묶는다
+std::unique_ptr<SubjectScore>
+
+
+new/delete 직접 없음
+
+예외 발생해도 자동 정리
+
+4?? Factory Pattern
+? 왜 create()를 썼나?
+std::unique_ptr<SubjectScore> create(Subject subject, int score)
+
+목적
+객체 생성 책임 분리
+if/switch를 한 곳으로 몰기
+
+질문
+? Student 안에서 new 하면 뭐가 나쁠까?
+? 의존성 증가
+? 발전 단계
+? Factory 클래스로 분리
+
+class SubjectScoreFactory {
+public:
+    static std::unique_ptr<SubjectScore> create(...);
+};
+
+
+5?? optional + reference_wrapper
+? 이 조합의 의미
+std::optional<std::reference_wrapper<Student>>
+
+? “있을 수도, 없을 수도 있는 참조”
+
+질문
+? 왜 Student* 대신 이걸 썼을까?
+? optional<Student&>는 왜 안 될까?
+? Kotlin 비유
+
+Student?
+?? 주의점
+
+vector reallocation 시 dangling 가능
+
+컨테이너 수정 전/후 구분 필수
+
+6?? STL & 알고리즘
+? erase?remove idiom
+students.erase(
+    std::remove_if(students.begin(), students.end(), ...),
+    students.end()
+);
+
+질문
+? remove_if가 왜 실제로 안 지울까?
+? erase는 왜 두 번째 인자가 필요할까?
+? STL 설계 철학 이해
+
+7?? const correctness
+float totalScore() const;
+
+질문
+? const 안 붙이면 뭐가 문제일까?
+? 의도 표현 + 버그 방지
+
+8?? 값 vs 참조 vs 복사 비용
+Student 복사 비용 큼
+이유
+vector
+unique_ptr
+내부 동적 객체
+
+? 그래서:
+참조 반환
+복사 최소화
+
+9?? 유지보수성 (이 코드의 진짜 목적)
+이 코드가 잘 짜인 이유
+항목	평가
+확장성	?
+테스트 용이성	?
+버그 격리	?
+설계 의도 명확	?
+? 이 코드로 학생에게 던질 수 있는 질문 리스트
+
+------------------------------
+
+1?? 기준점: 왜 vector를 썼을까?
+먼저 vector가 주는 기본 성질부터 정리
+
+vector 특징
+연속 메모리
+인덱스 접근 O(1)
+순회 빠름 (cache friendly)
+push_back 빠름 (amortized O(1))
+중간 삭제는 느림 (O(N))
+
+? “과목 수가 고정(10개)” 이라는 점에서
+vector는 사실 과분할 정도로 강력한 선택
+
+
+array (std::array / C 배열)
+
+std::shared_ptr<SubjectScore> scores[10];
+
+? 장점
+1. 크기 고정 → 의미가 명확
+과목은 항상 10개
+add / erase 개념 자체가 사라짐
+? 도메인 모델링에 더 정확
+
+2. 복사 비용이 예측 가능
+항상 10개 복사
+vector의 내부 capacity / realloc 없음
+
+? 단점
+1. 유연성 없음
+과목 추가?
+선택 과목?
+과목 삭제?
+
+? 설계 변경 시 전면 수정
+
+
+list
+std::list<std::shared_ptr<SubjectScore>> scores;
+
+? 결론부터 말하면: 최악의 선택
+이유 1. 중간 삭제 필요 없음
+과목은 지우는 게 아님
+항상 10개
+
+이유 2. 인덱스 접근 불가
+scores[3]; // ? 안 됨
+
+이유 3. 메모리 낭비 + cache 미스
+노드마다 포인터 2개
+힙 할당 남발
+
+이유 4. 순회 성능 최악
+CPU cache 전혀 못 씀
+
+
+
+
+------------------------------
+1. 과제를 보고 분석을 어떻게 했는지 묻기
+내 분석내용
+도메인
+Student(학생),
+Subject(과목),
+StudentManager(학생 관리),
+SubjectScore(과목+점수)
+
+Student 책임
+학생 정보(이름, 번호) 관리
+과목 점수 관리
+
+StudentManager 책임
+학생 등록, 수정, 삭제, 조회 기능 제공
+
+SubjectScore 책임
+과목명과 점수 관리
+
+연관 관계
+StudentManager 1 --- * Student
+Student 1 --- * SubjectScore
+
+
+2. 소스를 보면서 위험한 부분, 잘못된 부분 질문
+
+- spliteArr (설명 요구 필요, 어떤 기능을 하는 함수인지)
+  1. int static split_num[10] = {};
+    - static 을 사용한 이유?
+    - 멀티스레드 환경에서는 문제가 될수있음(값 공유)
+
+
+- 모델화가 전혀 안되어있음
+    1. Students_info 설계 왜 이렇게 했는지
+    2. total_score, spliteArr 왜 전역 메서드인지?
+    3. Students_info 책임이 너무많음
+        - 왜 vector, array 등을 사용하지않고 직접 동적할당을 했는지?
+
+- 유지보수가 힘든 구조
+    1. 학생 정보 수정, 삭제시 중복 데이터 처리 문제
+    2. 예외처리 미흡 (잘못된 입력시 프로그램 종료)
+    3. 점수 입력시 몇개를 입력해야할지 모름 (사용자 경험 문제)
+
+- 소스보기가 너무 힘듬
+    1. array 사용으로 가독성이 너무 떨어짐
+    2. 점수계산 로직은 밖에 있다
+
+    
+전형적인 C 스타일 구조체 + 포인터 관리 코드
+
+3. 기존 소스에서 책임과 역할이 제대로 분리되지 않은 부분 지적
+
+4. 개선 방안 제시
+기존 소스에서 베스트 소스로 리팩토링진행
+
+리펙토링 과정
+---------------- part 1 ---------------
+1. 점수부분을 SubjectScore 클래스로 분리
+ 1-1. 질문 : 해당 소스에서 과목이 늘어난다면 어디를 수정해야하는가?
+ static int total_score(int arr[]) {
+    float total =
+        arr[0] * 1.5 +
+        arr[1] * 1.5 +
+        arr[2] * 2.0 +
+        arr[3] * 2.0 +
+        arr[4] * 1.8 +
+        arr[5] * 2.5 +
+        arr[6] * 1.5 +
+        arr[7] * 1.5 +
+        arr[8] * 1.5 +
+        arr[9] * 1.5;
+    return total;
+}
+    -> spliteArr 함수, total_score 함수, Students_info 클래스 등 여러군데 수정해야함
+    -> 만약에 한군데라도 빼먹는다면? 버그 발생
+    결론 : 지금 구조의 문제
+      - 계산 로직이 흩어져 있다
+      - 데이터 구조에 강하게 묶여 있다
+      - 변경 하나에 수정 포인트가 많다
+        이걸 한 문장으로
+        “유지보수가 안 되는 구조”
+
+    1-2. 질문
+    static int total_score(int arr[])
+    {
+        float total = arr[0] * 1.5 + arr[1] * 1.5 + arr[2] * 2.0 + arr[3] * 2.0 + arr[4] * 1.8 + arr[5] * 2.5 + arr[6] * 1.5 + arr[7] * 1.5 + arr[8] * 1.5 + arr[9] * 1.5;
+        return total;
+    }
+   소스에서 arr[0]  어떤 데이터를 담고 있는지 알수있어?
+    결론 : 지금 문제의 본질은
+        '문법'이 아니라
+        '구조'다
+
+    1-3. 그럼 계산 로직을 한 곳에만 두려면 어떻게 해야 할까?”
+    arr[0] * 1.5
+    arr[1] * 1.5
+    arr[2] * 2.0
+
+        질문
+        이 가중치는 점수의 책임일까? 아니면 과목의 책임일까?”
+        독서 점수 = 점수 × 1.5
+        수학 점수 = 점수 × 2.0
+
+    1-4. 그럼 계산 로직을 total_score에 둘 게 아니라 과목 쪽에 두면 어떨까?
+    class SubjectScore
+    {
+    protected:
+        float score;
+    public:
+        SubjectScore(int score) : score(score) {}
+        // 가상 소멸자 (필수)
+        /**
+            아래서 설명
+        */
+        virtual ~SubjectScore() {}
+        virtual float getScore() const
+        {
+            return score;
+        }
+    };
+    생성
+
+숙제
+SubjectScore를 unique_ptr 로 하는 이유
+1. unique_ptr를 써야 하는 기준
+    std::unique_ptr는 다음 조건일 때 사용하는 것이 정석입니다.
+    1. 객체의 수명이 동적이어야 할 때
+    2. 다형성(polymorphism)을 통해 베이스 타입으로 관리해야 할 때
+    3. 소유권이 명확히 한 곳에만 있어야 할 때(Student가 점수 객체의 유일한 소유자)
+    4. 컨테이너에 서로 다른 파생 타입(다형성)을 담아야 할 때
+
+Student 는 왜 unique_ptr 이 필요 없는가
+    아래 조건 중 하나라도 생기면 고려 대상입니다.
+    Student에 파생 클래스가 생긴다
+        HighSchoolStudent
+        TransferStudent
+    여러 컨테이너가 같은 학생을 공유해야 한다
+    학생 객체를 플러그인처럼 교체해야 한다
+    수명이 컨테이너와 분리되어야 한다
+
+    struct Student_list
+    {
+        int num;
+        std::string name;
+        struct Score_info info; ->  std::vector<std::unique_ptr<SubjectScore>> score; 변경 #include <vector> #include <memory> 필요
+    };
+    
+    [search_info] for 문 삭제 왜냐? score_idx 가 필요없음
+    void search_info()
+    {
+        bool check = false;
+
+        for (int i = 0; i < 40; ++i)
+        {
+            if (student_list[i].num == 0 && student_list[i].name.empty())
+            {
+                continue;
+            }
+            
+            std::cout << student_list[i].num << "\t" << student_list[i].name;
+            for (int j = 0; j < 10; ++j)
+                std::cout << name_idx[j] << student_list[i].score[j]->getScore();
+            std::cout << name_idx[10] << total_score(student_list[i]) << std::endl;
+            check = true;
+        }
+        if (check == false)
+            std::cout << "저장된 학생 정보 없음";
+    };
+
+    [search_part_info] for 문 삭제 왜냐? score_idx 가 필요없음 -> search_info 동일하게 수정
+    void search_part_info()
+    {
+        int chk_num;
+        std::string chk_name;
+        std::cout << "조회하려는 학생의 번호 : ";
+        std::cin >> chk_num;
+        std::cout << "조회하려는 학생의 이름 : ";
+        std::cin >> chk_name;
+        bool check = check_info(chk_num, chk_name);
+
+        if (check == false)
+        {
+            std::cout << "해당 학생 존재하지 않음";
+            return;
+        }
+
+        for (int i = 0; i < 40; ++i)
+        {
+            if (student_list[i].num == chk_num && student_list[i].name == chk_name)
+            {
+                std::cout << student_list[i].num << "\t" << student_list[i].name << "\t";
+                for (int j = 0; j < 10; ++j)
+                    std::cout << name_idx[j] << student_list[i].score[j]->getScore();
+                std::cout << name_idx[10] << total_score(student_list[i]) << std::endl;
+            }
+            /*else continue;*/
+        }
+    }
+
+    [input_info] for 문삭제 왜냐? score_idx 가 필요없음
+    1. spliteArr 에서 반환형 float 으로 변경
+    2. std::stoi -> std::stof 로 변경
+    void input_info()
+    {
+        bool check = false;
+        std::string new_name;
+        int new_num;
+        std::string new_score;
+
+        std::cout << "번호 : ";
+        std::cin >> new_num;
+        std::cout << "이름 : ";
+        std::cin >> new_name;
+        std::cin.ignore();
+        std::cout << "각 과목의 점수(예 70 80 90): ";
+        std::getline(std::cin, new_score);
+
+        float *splite_score = spliteArr(new_score);
+
+        for (int i = 0; i < 40; ++i)
+        {
+            if (student_list[i].num == 0 && student_list[i].name.empty())
+            {
+                student_list[i].name = new_name;
+                student_list[i].num = new_num;
+                float sum = 0.0f;
+                for (int j = 0; j < 10; j++)
+                {
+                    student_list[i].score.push_back(std::make_unique<SubjectScore>(splite_score[j]));
+                }
+                check = true;
+                break;
+            }
+        }
+        if (check == false)
+            std::cout << "정원 초과";
+    }
+
+    check 가 필요한 이유? 학생 정원이 초과되었는지 확인하기 위해서 학생이 몇명 등록되었는지 모르기 떄문 그래서 아래의 if 문이 필요
+    if (student_list[i].num == 0 && student_list[i].name.empty())
+
+    [edit_info] for 문삭제 왜냐? score_idx 가 필요없음
+    아래 for문 성능 낭비 모든 데이터를 돌아야함
+    
+    void search_part_info()
+    {
+        int chk_num;
+        std::string chk_name;
+        std::cout << "조회하려는 학생의 번호 : ";
+        std::cin >> chk_num;
+        std::cout << "조회하려는 학생의 이름 : ";
+        std::cin >> chk_name;
+        bool check = check_info(chk_num, chk_name);
+
+        if (check == false)
+        {
+            std::cout << "해당 학생 존재하지 않음";
+            return;
+        }
+
+        for (int i = 0; i < 40; ++i)
+        {
+            if (student_list[i].num == chk_num && student_list[i].name == chk_name)
+            {
+                std::cout << student_list[i].num << "\t" << student_list[i].name << "\t";
+                for (int j = 0; j < 10; ++j)
+                    std::cout << name_idx[j] << student_list[i].score[j]->getScore();
+                std::cout << name_idx[10] << total_score(student_list[i]) << std::endl;
+            }
+            /*else continue;*/
+        }
+    }
+
+    [input_info] for 문삭제 왜냐? score_idx 가 필요없음
+    
+    void input_info()
+    {
+        bool check = false;
+        std::string new_name;
+        int new_num;
+        std::string new_score;
+
+        std::cout << "번호 : ";
+        std::cin >> new_num;
+        std::cout << "이름 : ";
+        std::cin >> new_name;
+        std::cin.ignore();
+        std::cout << "각 과목의 점수(예 70 80 90): ";
+        std::getline(std::cin, new_score);
+
+        float *splite_score = spliteArr(new_score);
+
+        for (int i = 0; i < 40; ++i)
+        {
+            if (student_list[i].num == 0 && student_list[i].name.empty())
+            {
+                student_list[i].name = new_name;
+                student_list[i].num = new_num;
+                float sum = 0.0f;
+                for (int j = 0; j < 10; j++)
+                {
+                    student_list[i].score[j] = std::make_unique<SubjectScore>(splite_score[j]);
+                }
+                check = true;
+                break;
+            }
+        }
+        if (check == false)
+            std::cout << "정원 초과";
+    }
+
+    [edit_info]
+    점수를 변경하기 위하여 SubjectScore 에 changeScore 메서드 추가
+    void changeScore(float newScore)
+    {
+        if (newScore < 0 || newScore > 100)
+        {
+            std::cout << "점수는 0에서 100사이여야 합니다." << std::endl;
+        }
+        else {
+            score = newScore;
+        }
+    }
+
+    edit_info 메서드 수정
+    else if (val < 13 && val >= 3)
+    {
+        std::cout << "내용을 입력하세요 : ";
+        std::cin >> edit_score;
+        student_list[studetidx].score[val - 3]->changeScore(edit_score);
+        float total = total_score(student_list[studetidx]);
+    }
+
+    -> 프로그램 실행 후 오류 있는지 확인
+    
+---------------- part 2 ---------------
+Subject 등장
+왜냐? SubjectScore 가 무슨 과목의 점수인지 모름!
+
+enum class Subject
+{
+    Reading,     // 0
+    Literature,  // 1
+    Math1,       // 2
+    Math2,       // 3
+    English,     // 4
+    History,     // 5
+    Physics,     // 6
+    Chemistry,   // 7
+    Biology,     // 8
+    EarthScience // 9
+};
+
+// Enum 값을 한글 문자열로 변환해주는 함수 추가
+std::string GetSubjectName(Subject subject)
+{
+    switch (subject)
+    {
+    case Subject::Reading:
+        return "독서";
+    case Subject::Literature:
+        return "문학";
+    case Subject::Math1:
+        return "수학1";
+    case Subject::Math2:
+        return "수학2";
+    case Subject::English:
+        return "영어";
+    case Subject::History:
+        return "한국사";
+    case Subject::Physics:
+        return "물리";
+    case Subject::Chemistry:
+        return "화학";
+    case Subject::Biology:
+        return "생명과학";
+    case Subject::EarthScience:
+        return "지구과학";
+    default:
+        return "알 수 없음";
+    }
+};
+
+class SubjectScore
+{
+protected:
+    Subject subject;
+    float score;
+public:
+    SubjectScore(Subject subject, float score) : subject(subject), score(score) {}
+    float getScore() const
+    {
+        return score;
+    }
+
+    std::string getSubjectName() const
+    {
+        return GetSubjectName(subject);
+    }
+
+    void changeScore(float newScore)
+    {
+        if (newScore < 0 || newScore > 100)
+        {
+            std::cout << "점수는 0에서 100사이여야 합니다." << std::endl;
+        }
+        else {
+            score = newScore;
+        }
+    }
+};
+
+
+[input_info] 메서드 수정
+void input_info()
+    {
+        bool check = false;
+        std::string new_name;
+        int new_num;
+        std::string new_score;
+
+        std::cout << "번호 : ";
+        std::cin >> new_num;
+        std::cout << "이름 : ";
+        std::cin >> new_name;
+
+        for (int i = 0; i < 40; ++i)
+        {
+            if (student_list[i].num == 0 && student_list[i].name.empty())
+            {
+                student_list[i].name = new_name;
+                student_list[i].num = new_num;
+                float sum = 0.0f;
+                for (int j = 0; j < 10; j++)
+                {
+                    ----------- 추가
+                    int score;
+                    Subject subject = static_cast<Subject>(j);
+                    std::cout << GetSubjectName(subject) << " : ";
+                    std::cin >> score;
+                    student_list[i].score.push_back(std::make_unique<SubjectScore>(subject, score));
+                    ------------
+                }
+                check = true;
+                break;
+            }
+        }
+        if (check == false)
+            std::cout << "정원 초과";
+    }
+
+[search_info] 메서드 수정
+void search_info()
+    {
+        bool check = false;
+
+        for (int i = 0; i < 40; ++i)
+        {
+            if (student_list[i].num == 0 && student_list[i].name.empty())
+            {
+                continue;
+            }
+
+            std::cout << student_list[i].num << "\t" << student_list[i].name;
+            for (int j = 0; j < 10; ++j)
+            ----------------- 수정
+                std::cout << student_list[i].score[j]->getSubjectName() << " : " << student_list[i].score[j]->getScore() << "\t";
+            std::cout << "총점: " << total_score(student_list[i]) << std::endl;
+            ----------------- 수
+            check = true;
+        }
+        if (check == false)
+            std::cout << "저장된 학생 정보 없음";
+    };
+
+[search_part_info] 메서드 수정
+
+    void search_part_info()
+    {
+        int chk_num;
+        std::string chk_name;
+        std::cout << "조회하려는 학생의 번호 : ";
+        std::cin >> chk_num;
+        std::cout << "조회하려는 학생의 이름 : ";
+        std::cin >> chk_name;
+        bool check = check_info(chk_num, chk_name);
+
+        if (check == false)
+        {
+            std::cout << "해당 학생 존재하지 않음";
+            return;
+        }
+
+        for (int i = 0; i < 40; ++i)
+        {
+            if (student_list[i].num == chk_num && student_list[i].name == chk_name)
+            {
+                std::cout << student_list[i].num << "\t" << student_list[i].name << "\t";
+                for (int j = 0; j < 10; ++j)
+            ----------------- 수정
+                    std::cout << student_list[i].score[j]->getSubjectName() << " : " << student_list[i].score[j]->getScore() << "\t";
+                std::cout << "총점: " << total_score(student_list[i]) << std::endl;
+            ----------------- 수
+            }
+            /*else continue;*/
+        }
+    }
+
+---------------- part 3 ---------------
+가중치 수정 -> 여기서 중요한거 가중치를 수정하는데 SubjectScore 클래스만 수정하면 됨 책임이 여기에있
+
+float getScore() const
+    {
+        switch(subject)
+        {
+        case Subject::Reading:
+        case Subject::Literature:
+            return score * 1.5f;
+        case Subject::Math1:
+        case Subject::Math2:
+            return score * 2.0f;
+        case Subject::English:
+            return score * 1.8f;
+        case Subject::History:
+            return score * 2.5f;
+        case Subject::Physics:
+        case Subject::Chemistry:
+        case Subject::Biology:
+        case Subject::EarthScience:
+            return score * 1.5f;
+        default:
+            throw std::invalid_argument("Invalid subject");
+        }
+    }
+
+하지만
+→ 계산 책임은 옮겼지만
+→ 선택 책임(if)은 아직 남아있다
+
+
+1. 규칙 만들기
+“이건 ‘규칙’이야 과목이라면 점수를 계산할 수 있어야 해”
+과목 클래스는 규칙을 따른다
+
+다형성 활용
+class SubjectScore
+{
+protected:
+    Subject subject;
+    float score;
+public:
+    SubjectScore(Subject subject, float score) : subject(subject), score(score) {}
+    // 가상 소멸자 (필수)
+    virtual ~SubjectScore() {}
+    virtual float getScore() const = 0;
+
+    std::string getSubjectName() const
+    {
+        return GetSubjectName(subject);
+    }
+
+    void changeScore(float newScore)
+    {
+        if (newScore < 0 || newScore > 100)
+        {
+            std::cout << "점수는 0에서 100사이여야 합니다." << std::endl;
+        }
+        else {
+            score = newScore;
+        }
+    }
+};
+
+class ScienceScore : public SubjectScore
+{
+private:
+    float weight = 1.5f; // 물리 과목의 가중치
+public:
+    // 부모 클래스(SubjectScore)의 생성자를 호출하여 점수(score) 초기화
+    ScienceScore(const Subject subject, int score) : SubjectScore(subject, score) {}
+    virtual float getScore() const override
+    {
+        return score * weight;
+    }
+};
+
+class MathScore : public SubjectScore
+{
+private:
+    float weight = 2.0f; // 수학1 과목의 가중치
+
+public:
+    // 부모 클래스(SubjectScore)의 생성자를 호출하여 점수(score) 초기화
+    MathScore(const Subject subject, int score) : SubjectScore(subject, score) {}
+
+    virtual float getScore() const override
+    {
+        return score * weight;
+    }
+};
+
+class KoreanScore : public SubjectScore
+{
+private:
+    float weight = 1.5f; // 문학 과목의 가중치
+
+public:
+    // 부모 클래스(SubjectScore)의 생성자를 호출하여 점수(score) 초기화
+    KoreanScore(const Subject subject, int score) : SubjectScore(subject, score) {}
+
+    virtual float getScore() const override
+    {
+        return score * weight;
+    }
+};
+
+class HistoryScore : public SubjectScore
+{
+private:
+    float weight = 2.5f; // 한국사 과목의 가중치
+public:
+    // 부모 클래스(SubjectScore)의 생성자를 호출하여 점수(score) 초기화
+    HistoryScore(const Subject subject, int score) : SubjectScore(subject, score) {}
+    virtual float getScore() const override
+    {
+        return score * weight;
+    }
+};
+
+class EnglishScore : public SubjectScore
+{
+private:
+    float weight = 1.8f; // 영어 과목의 가중치
+public:
+    // 부모 클래스(SubjectScore)의 생성자를 호출하여 점수(score) 초기화
+    EnglishScore(const Subject subject, int score) : SubjectScore(subject, score) {}
+    virtual float getScore() const override
+    {
+        return score * weight;
+    }
+};
+
+
+/**
+    SubjectScore 의 가상소멸자가 필수인 이유 이제 설명
+    SubjectScore 가 삭제 될때 소멸자를 호출하는데 다형성인경우 상속받은 클래스의 소멸자가 호출되지않음
+    ex). MathScore 가 삭제 될때 SubjectScore 소멸자만 호출됨
+
+    “지금 파생 클래스에 자원이 없는데도 필요한가?”
+    필요합니다.
+        이유:
+        미래 변경에 취약
+        삭제 시점에 UB는 “즉시 크래시 안 날 수도 있음”
+        기반 클래스는 “안전 계약”을 제공해야 함
+        객체지향 원칙:
+        “기반 클래스는 파생 클래스의 안전한 삭제를 보장해야 한다”
+*/
+
+이제야 말해줘도 됨:
+“이게 바로 다형성이야”
+
+정의는 짧게:
+“같은 메시지(getScore)를 다른 객체가 각자 다르게 처리하는 것”
+
+과목 추가 → 새 클래스만 추가
+totalScore → 수정 없음
+
+그리고 결정타 멘트:
+“이게 실무에서 말하는 OCP(확장에는 열려있고수정에는 닫혀있다)야”
+
+학생이 가장 잘 이해하는 비유
+“리모컨은 TV인지 에어컨인지 몰라도 ‘전원 버튼’만 누르면 돼”
+리모컨 = totalScore
+전원 버튼 = getScore()
+기기 = 과목
+
+
+이상태로 실행하면 에러가 발생
+Factory 가 필요
+
+class SubjectScoreFactory
+{
+public:
+    // 반환형을 스마트 포인터로 변경하여 다형성 지원
+    static std::unique_ptr<SubjectScore> create(Subject subject, int score)
+    {
+        switch (subject)
+        {
+        case Subject::Reading:
+        case Subject::Literature:
+            return std::make_unique<KoreanScore>(score);
+        case Subject::Math1:
+        case Subject::Math2:
+            return std::make_unique<MathScore>(score);
+        case Subject::English:
+            return std::make_unique<EnglishScore>(score);
+        case Subject::History:
+            return std::make_unique<HistoryScore>(score);
+        case Subject::Physics:
+        case Subject::Chemistry:
+        case Subject::Biology:
+        case Subject::EarthScience:
+            return std::make_unique<ScienceScore>(score);
+        default:
+            throw std::invalid_argument("Invalid subject");
+        }
+    };
+};
+
+input_info 메서드 수정
+std::unique_ptr<SubjectScore> subjectScore = SubjectScoreFactory::create(subject, score);
+student_list[i].score.push_back(subjectScore);
+
+
++++
+enum class Subject
+{
+    Reading,     // 0
+    Literature,  // 1
+    Math1,       // 2
+    Math2,       // 3
+    English,     // 4
+    History,     // 5
+    Physics,     // 6
+    Chemistry,   // 7
+    Biology,     // 8
+    EarthScience, // 9
+    Count <-- 추가
+};
+
+----------------------- part 4 ----------------------
+이제 students_info 의 역할이 너무 많음, 분리가 필요
+student 를 vector 로 수정해보자
+
+1. Score_info 부터 수정
+2. student_list 수정
+3. Students_info 수정
+
+class Student
+{
+private:
+    std::string name;
+    int num;
+    std::vector<std::unique_ptr<SubjectScore>> scores;
+
+public:
+    Student(std::string name, int num) : name(name), num(num) {}
+    int getId() const { return num; }
+    std::string getName() const { return name; }
+    /**
+        scores 는 unique_ptr 이기 때문에 복사 x 그러기 때문에 참조로 반환 해야하는데 그럼 복사가 생기므로 에러 발생
+        앞뒤에 const 가 필요한 이유는 없어도 문제가 되지 않지만 없는경우 굉장히 위험한 함수가 되어버림
+        getScores() 를 호출해서 값을 삭제하고 조작할수 있는 문제가 발생(SubjectScore 의 책임이 무의미)
+        그러기 때문에 함수 안에서도 변경불가, 받는쪽에서도 변경 불가하도록 해야한다.
+    */
+    const std::vector<std::unique_ptr<SubjectScore>>& getScores() const { return scores; }  <-- & 꼭 필요
+    void addScore(Subject subject, int scoreValue) {
+        scores.push_back(SubjectScoreFactory::create(subject, scoreValue));
+    }
+    void changeScore(Subject subject, int newScore) {
+        for (std::unique_ptr<SubjectScore> &score: scores) {
+            if (score->getSubject() == subject) {
+                score->changeScore(newScore);
+                return;
+            }
+        }
+    }
+};
+
+[Students_info] 메서드 수정
+std::vector<Student> students; 추가
+
+void search_info()
+{
+    if (students.empty()) {
+        std::cout << "저장된 학생 정보 없음";
+        return;
+    }
+
+    for (Student &student: students) {
+        std::cout << student.getId() << "\t" << student.getName() << "\t";
+        const std::vector<std::unique_ptr<SubjectScore>>& score = student.getScores();  <- & 필요
+        for (int j = 0; j < 10; ++j)
+            std::cout << score[j]->getSubjectName() << " : " << score[j]->getScore() << "\t";
+        std::cout << "총점: " << total_score(student) << std::endl;
+    }
+};
+
+float total_score(const Student &student) const
+{
+    const std::vector<std::unique_ptr<SubjectScore>> &score = student.getScores();  <- & 필
+    float sum = 0.0f;
+    for (int i = 0; i < 10; ++i)
+    {
+        sum += score[i]->getScore();
+    }
+    return sum;
+}
+
+Student* findByIdAndName(int id, std::string &name)
+{
+    for (Student &student : students)
+    {
+        if (student.getId() == id && student.getName() == name)
+        {
+            return &student;
+        }
+    }
+
+    return nullptr;
+}
+
+void search_info()
+{
+    if (students.empty()) {
+        std::cout << "저장된 학생 정보 없음";
+        return;
+    }
+
+    for (Student &student: students) {
+        std::cout << student.getId() << "\t" << student.getName() << "\t";
+        const std::vector<std::unique_ptr<SubjectScore>>& score = student.getScores();  <- & 필
+        for (int j = 0; j < 10; ++j)
+            std::cout << score[j]->getSubjectName() << " : " << score[j]->getScore() << "\t";
+        std::cout << "총점: " << total_score(student) << std::endl;
+    }
+};
+
+void search_part_info()
+{
+    int chk_num;
+    std::string chk_name;
+    std::cout << "조회하려는 학생의 번호 : ";
+    std::cin >> chk_num;
+    std::cout << "조회하려는 학생의 이름 : ";
+    std::cin >> chk_name;
+    const Student* student = findByIdAndName(chk_num, chk_name); 
+    if (student == nullptr) {
+        std::cout << "해당 학생 존재하지 않음";
+        return;
+    }
+
+    std::cout << student->getId() << "\t" << student->getName() << "\t";
+    const std::vector<std::unique_ptr<SubjectScore>>& score = student->getScores();
+    for (int j = 0; j < 10; ++j)
+        std::cout << score[j]->getSubjectName() << " : " << score[j]->getScore() << "\t";
+    std::cout << "총점 : " << total_score(*student) << std::endl;
+}
+
+void input_info()
+{
+    bool check = false;
+    std::string new_name;
+    int new_num;
+    std::string new_score;
+
+    std::cout << "번호 : ";
+    std::cin >> new_num;
+    std::cout << "이름 : ";
+    std::cin >> new_name;
+    // std::cin.ignore();
+
+    if (students.size() > 40)
+    {
+        std::cout << "더 이상 학생을 추가할 수 없습니다." << std::endl;
+        return;
+    }
+
+    Student student = Student(new_name, new_num);
+    for (int j = 0; j < 10; j++)
+    {
+        int score;
+        Subject subject = static_cast<Subject>(j);
+        std::cout << GetSubjectName(subject) << " : ";
+        std::cin >> score;
+        student.addScore(subject, score);
+    }
+    students.push_back(std::move(student));
+}
+
+void edit_info()
+{
+    std::string name, edit_name;
+    int num, val, studetidx;
+    int edit_num = 0, edit_score = 0;
+
+    std::cout << "수정하려는 학생의 번호 : ";
+    std::cin >> num;
+    std::cout << "수정하려는 학생의 이름 : ";
+    std::cin >> name;
+
+    Student *student = findByIdAndName(num, name);
+    if (student == nullptr)
+    {
+        std::cout << "해당 학생 존재하지 않음";
+        return;
+    }
+
+    for (int j = 0; j < 10; j++)
+    {
+        int score;
+        Subject subject = static_cast<Subject>(j);
+        std::cout << GetSubjectName(subject) << " : ";
+        std::cin >> score;
+        student->changeScore(subject, score);
+    }
+}
+
+void del_info()
+{
+    int chk_num;
+    std::string chk_name;
+    std::cout << "삭제하려는 학생의 번호 : ";
+    std::cin >> chk_num;
+    std::cout << "삭제하려는 학생의 이름 : ";
+    std::cin >> chk_name;
+
+    students.erase(
+        std::remove_if(students.begin(), students.end(),            // #include <algorithm>
+                        [chk_num, &chk_name](const Student &student)
+                        {
+                            return student.getId() == chk_num && student.getName() == chk_name;
+                        }),
+        students.end());
+}
+
+-------------------- 거의끝 --------------
+students_info 에 있는 입력 받는 부분 main 으로 이동
+total_score 함수 Student 로 이동
+
+
+float total_score() const
+{
+    float sum = 0.0f;
+    for (const std::unique_ptr<SubjectScore> &score : scores)
+    {
+        sum += score->getScore();
+    }
+    return sum;
+}
+
+
+마지막에 과목을 하나 추가해보자!
+이때는 for 문에 10이 박혀있기때문에 수정할 부분이 많음 그래서 아래를 추가해야함
+
+constexpr int SUBJECT_COUNT = static_cast<int>(Subject::Count) - 1;
+
+여기서 const 와 constexpr 의 차이점 질문
+/**
+const는 “값이 안 바뀐다”는 약속이고
+constexpr는 “컴파일할 때 이미 알고 있다”는 보증이다.
+
+const ex.
+int input() { return 10; }
+const int x = input(); -> x 는 절대 바꿀수 없음
+
+constexpr ex.
+constexpr int x = 10; -> 컴파일 시점에 값이 확정되야함
+
+아래는 에러
+constexpr int x = input(); input() 은 런타임시에 값이 바뀔수 있기 때문
+*/
+
+
+1. SubjectScore 클래스의 역할 정의
+SubjectScore는 “과목 하나의 점수와 계산 규칙”을 책임지는 객체입니다.
+즉, 학생도 아니고, 점수 목록도 아니며,
+“과목 단위의 성적 규칙” 그 자체입니다.
+
+2. SubjectScore의 책임 (Responsibility)
+2-1. 소유하는 상태 (State)
+    과목 정보
+    Subject subject;
+    원점수 (raw score)
+    float score;
+“이 과목의 점수는 얼마인가?”를 스스로 알고 있음
+
+2-2. 책임 있는 행위 (Behavior)
+(1) 점수 유효성 보장
+    생성 시 점수 범위 검사
+    변경 시 점수 범위 검사
+SubjectScore(Subject, float);
+void changeScore(float);
+잘못된 점수가 객체 내부로 들어오는 것을 차단
+
+(2) 점수 계산 규칙 캡슐화
+    가중치 적용
+    과목별 계산 방식 차이 은닉
+    virtual float getScore() const = 0;
+
+외부는 “계산 결과”만 받음
+
+(3) 과목 정체성 제공
+    Subject getSubject() const;
+    이 점수가 “어떤 과목의 점수인지” 스스로 설명
+
+2-3. SubjectScore가 절대 하지 않는 것
+    학생 소유 ?
+    총점 계산 ?
+    과목 추가/삭제 ?
+    점수 컬렉션 관리 ?
+    출력 포맷 제어 ?
+“나는 과목 하나만 안다”
+
+3. 파생 클래스들의 책임
+클래스	책임
+MathScore	수학 과목 점수 계산 규칙
+ScienceScore	과학 계열 가중치 적용
+EnglishScore	영어 점수 계산 방식
+HistoryScore	한국사 점수 계산 방식
+KoreanScore	국어 계열 점수 계산
+차이는 계산 로직뿐
+
+4. 왜 SubjectScore가 따로 존재해야 하는가
+만약 SubjectScore가 없다면?
+struct Score {
+    Subject subject;
+    int score;
+};
+
+이렇게 되면:
+가중치 로직이 Student에 섞임
+과목 추가 시 Student 수정
+계산 규칙 변경 시 전체 수정
+
+
+2.Student 클래스의 책임
+Student는 “학생 한 명”이라는 도메인 객체(Entity) 입니다.
+즉, 개별 학생의 상태와 행위만 책임집니다.
+
+1-1. 소유하는 상태 (State)
+ - 학번 (id / num)
+ - 이름 (name)
+ - 과목별 점수 (scores)
+ - SubjectScore 객체들의 유일한 소유자
+
+1-2. 책임 있는 행위 (Behavior)
+(1) 자신의 점수 관리
+    과목 점수 추가
+    과목 점수 변경
+    점수 유효성은 SubjectScore에 위임
+void addScore(Subject, int);
+void changeScore(Subject, int);
+
+(2) 자신의 성적 계산
+    가중치가 반영된 점수 계산
+    총점 계산
+float totalScore() const;
+
+(3) 자신의 정보 제공
+    학번, 이름 제공
+    출력용 정보 제공
+int getId() const;
+std::string getName() const;
+void printInfo() const;
+
+1-3. Student가 절대 하지 않는 것
+다른 학생 관리 ?
+학생 목록 저장 ?
+검색, 삭제 ?
+최대 인원 제한 ?
+
+“나는 나만 관리한다”
+단일 책임 원칙(SRP)을 잘 지킴
+
+
+3. StudentsInfo 클래스의 책임
+StudentsInfo는 “학생들의 집합을 관리하는 관리자 / 리포지토리” 입니다.
+
+3-1. 소유하는 상태
+전체 학생 목록
+std::vector<Student> students;
+
+3-2. 책임 있는 행위
+(1) 학생 컬렉션 관리
+    학생 추가
+    학생 삭제
+    최대 인원 제한
+void addStudent(Student);
+bool hasAddStudent() const;
+void deleteStudent(int id, std::string name);
+
+(2) 학생 검색
+    학번 + 이름으로 학생 찾기
+    존재 여부 판단
+std::optional<std::reference_wrapper<Student>>
+findStudentById(int id, const std::string& name);
+
+(3) 전체 출력 제어
+    전체 학생 목록 출력
+    제목 출력과의 조합
+void printAllStudents();
+
+3-3. StudentsInfo가 절대 하지 않는 것
+개별 점수 계산 ?
+점수 유효성 판단 ?
+가중치 로직 ?
+개별 학생의 내부 구조 접근 ?
+
+“나는 관리만 한다”
+
+
+코드 리펙토링 전 과 후
+1. 가장 중요한 변화: “데이터 중심 → 객체 중심”
+- 기존 코드의 본질
+    int[], struct, 포인터 배열
+    점수 계산 로직이 함수 + 배열 인덱스에 흩어짐
+    과목 추가/변경 시 여러 곳 동시 수정
+    arr[0] * 1.5 + arr[1] * 1.5 + ...
+?? 데이터가 주도권을 가짐
+
+- 변경 후 코드의 본질
+    SubjectScore라는 행위 있는 객체
+    점수 계산은 객체 내부 책임
+    학생은 “점수 객체들을 소유”만 함
+    total += score->getScore();
+?? 객체가 주도권을 가짐
+
+? 핵심 포인트
+“값을 계산하는 코드”가 사라지고
+“값에게 물어보는 코드”로 바뀌었다
+
+
+2. SubjectScore + 다형성 도입의 의미
+- 이전
+    과목 = 정수 인덱스
+    가중치 = 하드코딩
+
+- 이후
+class SubjectScore {
+    virtual float getScore() const = 0;
+};
+
+과목별 계산 규칙을 클래스로 분리
+Student는 계산 방식 전혀 모름
+
+? 중요
+Student는 “이게 수학인지 과학인지” 몰라도 된다
+점수 객체가 스스로 계산한다
+이게 객체지향의 핵심입니다.
+
+
+3. SubjectScoreFactory 도입의 의미
+- 기존 문제
+    Student가 과목별 클래스를 직접 알아야 함
+
+- 변경 후
+    student.addScore(subject, score);
+    SubjectScoreFactory::create(subject, score);
+
+
+? 중요한 설계 포인트
+객체 생성 책임을 완전히 분리
+Student는 “어떤 클래스가 생성되는지 모름”
+의존성 역전 (DIP) 의 아주 좋은 예시입니다.
+
+
+
+move 가 두번 필요한 이유
+void addStudent(Student student) {
+        if (hasAddStudent())
+        {
+            students.push_back(std::move(student));
+        }
+    }
+
+studentInfo.addStudent(std::move(student));
+
+결론 한 줄
+
+네, 둘 다 std::move가 필요하다.
+역할이 서로 다르다.
+
+1?? 호출 지점의 std::move(student)
+studentInfo.addStudent(std::move(student));
+
+이게 의미하는 것
+
+여기서의 student는 main 함수의 지역 변수
+
+이 객체의 소유권을
+? addStudent 함수로 넘기겠다는 선언
+
+즉:
+
+“난 이제 이 student 안 쓸 거야. 가져가.”
+
+? 이게 없으면
+
+addStudent(Student student)에
+
+복사 생성자를 요구함
+
+그런데 Student는 복사 불가 → ? 컴파일 에러
+
+2?? 함수 내부의 std::move(student)
+void addStudent(Student student) {
+    students.push_back(std::move(student));
+}
+
+여기서의 student는?
+
+이미 함수 파라미터
+
+즉, 지역 변수
+
+vector에 넣을 때도 마찬가지로:
+
+“이 지역 객체를 vector가 소유하게 한다”
+
+? 이걸 안 하면?
+
+students.push_back(student); // ?
+
+
+push_back(const Student&) 호출
+
+다시 복사 생성자 요구
+
+복사 불가 → ? 컴파일 에러
+
+3?? 흐름으로 보면 이렇게 된다
+[main의 student]
+      |
+      | std::move
+      v
+[addStudent의 파라미터 student]
+      |
+      | std::move
+      v
+[students vector 내부]
+
+
+? move는 “한 단계 전달”마다 필요
+
+한 줄 요약
+
+move는 “소유권 경계”를 넘을 때마다 필요하다
+
+
+
+
+
+Studnet 는 이대로 쓰고 SubjectScore 는 unique_ptr 로 관리하는 이유
+Student vs SubjectScore의 본질 차이
+? Student
+
+“학생 한 명”이라는 개념적 엔티티
+
+항상 존재해야 함
+
+null일 이유 없음
+
+다른 타입으로 바뀔 가능성 낮음
+
+? 값 타입이 자연스러움
+
+? SubjectScore
+
+“점수 계산 규칙”을 품은 객체
+
+과목마다 계산 방식이 다름
+
+런타임에 타입이 결정됨
+
+MathScore
+ScienceScore
+KoreanScore
+HistoryScore
+
+
+? 다형성(polymorphism) 의 핵심 대상
+
+2?? 왜 vector<SubjectScore>면 안 되나?
+
+만약 이렇게 하면 ?
+
+std::vector<SubjectScore> scores;
+
+? 즉시 깨지는 것
+scores.push_back(MathScore{...});
+scores.push_back(ScienceScore{...});
+
+
+→ 객체 슬라이싱(object slicing) 발생
+→ 파생 클래스 정보 전부 날아감
+
+getScore()가 항상 부모 버전만 호출됨
+
+이건 논리적 버그 + 설계 붕괴야.
+
+3?? “그럼 포인터면 되잖아?” → 맞음
+std::vector<SubjectScore*> scores;
+
+
+하지만 ? 이것도 문제 있음
+
+문제점
+문제	설명
+delete 누가?	Student? 외부?
+예외 시 메모리 누수	발생
+복사/이동 시 위험	얕은 복사
+소유권 불명확	가장 큰 문제
+
+? C++에서 가장 위험한 형태
+
+4?? 그래서 unique_ptr<SubjectScore>
+std::vector<std::unique_ptr<SubjectScore>> scores;
+
+
+이 한 줄이 의미하는 건 ?
+
+? 명확한 선언
+
+“이 SubjectScore 객체들은 Student가 단독으로 소유한다”
+
+5?? unique_ptr이 여기서 딱 맞는 이유 4가지
+? 1. 다형성 + 슬라이싱 방지
+std::unique_ptr<SubjectScore> p =
+    std::make_unique<MathScore>(...);
+
+
+실제 타입 유지
+
+가상 함수 정상 동작
+
+? 2. 소유권이 명확
+
+Student 소멸 → 점수 자동 소멸
+
+delete 없음
+
+실수할 여지 없음
+
+? 3. 복사 금지 = 설계 보호
+scores2 = scores1; // ? 컴파일 에러
+
+
+? “점수는 함부로 복사되면 안 된다” 를
+컴파일러가 대신 지켜줌
+
+? 4. 이동은 가능
+scores.push_back(std::move(p));
+
+
+? 학생 이동, 컨테이너 재배치 가능
+? 성능 + 안정성 확보
