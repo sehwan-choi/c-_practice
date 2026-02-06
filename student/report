@@ -8,6 +8,35 @@
   - Student가 다형 기본 클래스인 경우
   - 매우 큰 객체라 복사 비용이 많이 드는 경우
 
+1. 아래 코드가 존재하는 이유는? 외부에서 과목명를 받는 다는것을 클래스가 불완전 하다는 뜻
+각 데이터들이 있어야할 곳에 없기때문에 이러한 문제가 발생
+int getScore(Subject sub)
+    {
+        switch (sub)
+        {
+        case reading:
+            return scores[0].getScore();
+        case literature:
+            return scores[1].getScore();
+        case math1:
+            return scores[2].getScore();
+        case math2:
+            return scores[3].getScore();
+        case english:
+            return scores[4].getScore();
+        case history:
+            return scores[5].getScore();
+        case physics:
+            return scores[6].getScore();
+        case chemical:
+            return scores[7].getScore();
+        case biology:
+            return scores[8].getScore();
+        case geology:
+            return scores[9].getScore();
+        }
+    }
+    
 기능
 - 프로그램 실행후 직접 사용해보면 사용하기 힘듬
   1. 학생 등록시 점수 입력할때 몇개를 입력해야할지 모름
